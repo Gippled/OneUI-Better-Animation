@@ -1,0 +1,31 @@
+plugins {
+    id "com.android.application"
+}
+
+android {
+    namespace "com.gippled.oneuibetteranimation"
+    compileSdk 36
+
+    sourceSets {
+        main {
+            resources.srcDir("src/main/resources")
+        }
+    }
+
+    defaultConfig {
+        applicationId "com.gippled.oneuibetteranimation"
+        minSdk 26
+        targetSdk 36
+        versionCode 1
+        versionName "1.0"
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    compileOnly("de.robv.android.android.xposed:api:82")
+}

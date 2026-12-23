@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">OneUI Better Animation</string>
+    <string name="xposed_description">Adjust One UI app transition springs and background blur.</string>
+</resources>

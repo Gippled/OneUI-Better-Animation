@@ -1,0 +1,45 @@
+package com.gippled.oneuibetteranimation;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.util.Log;
+
+final class Settings {
+    static final String PREFS_NAME = "animation_settings";
+    static final String KEY_STIFFNESS = "stiffness";
+    static final String KEY_DAMPING = "damping_ratio";
+    static final String KEY_BLUR = "blur_dp";
+
+    static final float DEFAULT_STIFFNESS = 200f;
+    static final float DEFAULT_DAMPING = 0.60f;
+    static final float DEFAULT_BLUR_DP = 28f;
+
+    private Settings() {}
+
+    static SharedPreferences open(Context context) {
+        try {
+            return context.getSharedPreferences(PREFS_NAME, Context.MODE_WORLD_READABLE);
+        } catch (SecurityException exception) {
+            Log.i("OneUIBetterAnimation",
+                    "World-readable preferences are blocked; using the read-only settings provider",
+                    exception);
+            return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        }
+    }
+
+    static float stiffness(SharedPreferences prefs) {
+        return clamp(prefs.getFloat(KEY_STIFFNESS, DEFAULT_STIFFNESS), 80f, 500f);
+    }
+
+    static float damping(SharedPreferences prefs) {
+        return clamp(prefs.getFloat(KEY_DAMPING, DEFAULT_DAMPING), 0.35f, 1f);
+    }
+
+    static float blurDp(SharedPreferences prefs) {
+        return clamp(prefs.getFloat(KEY_BLUR, DEFAULT_BLUR_DP), 0f, 40f);
+    }
+
+    private static float clamp(float value, float min, float max) {
+        return Math.max(min, Math.min(max, value));
+    }
+}
