@@ -29,12 +29,14 @@ public final class SettingsProvider extends ContentProvider {
         var prefs = Settings.open(context);
         MatrixCursor cursor = new MatrixCursor(new String[] {
                 Settings.KEY_STIFFNESS, Settings.KEY_DAMPING, Settings.KEY_BLUR,
-                Settings.KEY_TRANSITION_LOGGING, Settings.KEY_CENTER_CARD_TRANSITION
+                Settings.KEY_TRANSITION_LOGGING, Settings.KEY_CENTER_CARD_TRANSITION,
+                Settings.KEY_QS_EXPANSION_ANIMATION
         });
         cursor.addRow(new Object[] {
                 Settings.stiffness(prefs), Settings.damping(prefs), Settings.blurDp(prefs),
                 Settings.transitionLogging(prefs) ? 1 : 0,
-                Settings.centerCardTransition(prefs) ? 1 : 0
+                Settings.centerCardTransition(prefs) ? 1 : 0,
+                Settings.qsExpansionAnimation(prefs) ? 1 : 0
         });
         return cursor;
     }

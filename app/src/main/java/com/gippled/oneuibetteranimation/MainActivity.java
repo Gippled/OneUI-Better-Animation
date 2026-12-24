@@ -53,21 +53,21 @@ public final class MainActivity extends Activity {
         root.setPadding(dp(20), dp(18), dp(20), dp(36));
         root.setBackgroundColor(0xFFF7F7F7);
 
-        Button saveRestart = primaryButton("保存并 Root 重启桌面");
+        Button saveRestart = primaryButton("Enregistrer et redémarrer le lanceur");
         saveRestart.setOnClickListener(view -> confirmLauncherRestart());
         root.addView(saveRestart, matchWrap());
 
-        TextView version = text("3.1.5 配置已加载 · 独立附加模式\nHome Up: 18.0.00.36", 18);
+        TextView version = text("Module LSPosed chargé · Android 16\nAnimations One UI", 18);
         version.setLineSpacing(dp(2), 1f);
         LinearLayout.LayoutParams versionParams = matchWrap();
         versionParams.topMargin = dp(14);
         root.addView(version, versionParams);
 
-        Button resetDefault = secondaryButton("恢复本版推荐并重启桌面");
+        Button resetDefault = secondaryButton("Restaurer les réglages recommandés");
         resetDefault.setOnClickListener(view -> resetDefaults());
         root.addView(resetDefault, cardParams());
 
-        root.addView(sectionTitle("动画曲线 · 路径对照诊断"), cardParams());
+        root.addView(sectionTitle("Courbe d’animation · aperçu"), cardParams());
 
         LinearLayout curveCard = card();
         curveCard.setPadding(dp(18), dp(18), dp(18), dp(18));
@@ -78,7 +78,7 @@ public final class MainActivity extends Activity {
         curveParams.bottomMargin = dp(12);
         curveCard.addView(curveView, curveParams);
 
-        TextView pointLabel = text("点 1 · 时间 0% · 相对速度 100%", 19);
+        TextView pointLabel = text("Point 1 · temps 0 % · vitesse relative 100 %", 19);
         pointLabel.setPadding(0, dp(4), 0, dp(12));
         curveCard.addView(pointLabel);
 
@@ -98,67 +98,70 @@ public final class MainActivity extends Activity {
                 selectedSpeedPoint = pointNumber;
                 selectedSpeedPercent = pointNumber == 1 ? 100f : 100f;
                 pointLabel.setText(String.format(Locale.US,
-                        "点 %d · 时间 %d%% · 相对速度 %.1f%%",
+                        "Point %d · temps %d %% · vitesse relative %.1f %%",
                         pointNumber, (pointNumber - 1) * 20, selectedSpeedPercent));
             });
             pointRow.addView(pointButton, pointParams);
         }
         curveCard.addView(pointRow, matchWrap());
 
-        Button decrement = secondaryButton("所选速度点 -0.1%");
+        Button decrement = secondaryButton("Vitesse du point sélectionné −0,1 %");
         decrement.setOnClickListener(view -> {
             selectedSpeedPercent = Math.max(0f, selectedSpeedPercent - 0.1f);
             pointLabel.setText(String.format(Locale.US,
-                    "点 %d · 时间 %d%% · 相对速度 %.1f%%",
+                    "Point %d · temps %d %% · vitesse relative %.1f %%",
                     selectedSpeedPoint, (selectedSpeedPoint - 1) * 20, selectedSpeedPercent));
         });
         curveCard.addView(decrement, cardParams());
 
-        Button increment = secondaryButton("所选速度点 +0.1%");
+        Button increment = secondaryButton("Vitesse du point sélectionné +0,1 %");
         increment.setOnClickListener(view -> {
             selectedSpeedPercent = Math.min(500f, selectedSpeedPercent + 0.1f);
             pointLabel.setText(String.format(Locale.US,
-                    "点 %d · 时间 %d%% · 相对速度 %.1f%%",
+                    "Point %d · temps %d %% · vitesse relative %.1f %%",
                     selectedSpeedPoint, (selectedSpeedPoint - 1) * 20, selectedSpeedPercent));
         });
         curveCard.addView(increment, cardParams());
 
         root.addView(curveCard, cardParams());
 
-        root.addView(sectionTitle("动画速度"), cardParams());
-        addSeekSetting(root, "Stiffness · 刚度", 80, 500,
+        root.addView(sectionTitle("Animation d’ouverture et de fermeture"), cardParams());
+        addSeekSetting(root, "Raideur", 80, 500,
                 Math.round(Settings.stiffness(preferences)), Settings.KEY_STIFFNESS, 0);
-        addSeekSetting(root, "Damping Ratio · 阻尼", 35, 100,
+        addSeekSetting(root, "Amortissement", 35, 100,
                 Math.round(Settings.damping(preferences) * 100),
                 Settings.KEY_DAMPING, 0);
 
-        root.addView(sectionTitle("背景与模糊"), cardParams());
-        addSeekSetting(root, "Blur Intensity · 模糊强度", 0, 40,
+        root.addView(sectionTitle("Flou d’arrière-plan"), cardParams());
+        addSeekSetting(root, "Intensité du flou (dp)", 0, 40,
                 Math.round(Settings.blurDp(preferences)), Settings.KEY_BLUR, 0);
 
         LinearLayout options = card();
         options.setPadding(dp(18), dp(12), dp(18), dp(12));
-        addCheckOption(options, "Centered-card app opening",
+        addCheckOption(options, "Ouverture de l’application en carte centrée",
                 Settings.KEY_CENTER_CARD_TRANSITION,
                 Settings.centerCardTransition(preferences));
-        addCheckOption(options, "Log transition rects and timing",
+        addCheckOption(options, "Animer le déploiement des réglages rapides (redémarrage requis)",
+                Settings.KEY_QS_EXPANSION_ANIMATION,
+                Settings.qsExpansionAnimation(preferences));
+        addCheckOption(options, "Journaliser les zones et durées de transition",
                 Settings.KEY_TRANSITION_LOGGING,
                 Settings.transitionLogging(preferences));
         root.addView(options, cardParams());
 
-        root.addView(sectionTitle("图标与页面融合补充"), cardParams());
+        root.addView(sectionTitle("Fusion de l’icône et de la page"), cardParams());
         LinearLayout iconCard = card();
         iconCard.setPadding(dp(18), dp(12), dp(18), dp(12));
-        addCheckOption(iconCard, "启用联动融合曲线", "icon_fusion_curve", false);
-        TextView iconNote = text("可与上下衔接增强组合。交接时由 Home Up 控制图标透明度区间，关闭保护约束仍可完整跟随本曲线。", 16);
+        addCheckOption(iconCard, "Activer la courbe de fusion liée", "icon_fusion_curve", false);
+        TextView iconNote = text("Cette option est réservée à une future intégration avec Home Up.", 16);
         iconCard.addView(iconNote);
         root.addView(iconCard, cardParams());
 
-        Button restart = primaryButton("保存并重启 One UI Home");
+        Button restart = primaryButton("Enregistrer et redémarrer One UI Home");
         restart.setOnClickListener(view -> confirmLauncherRestart());
         root.addView(restart, cardParams());
 
-        TextView note = text("中途打断时保留速度；关闭动画始终收敛到所选启动点。", 15);
+        TextView note = text("Les réglages sont appliqués après le redémarrage de One UI Home et de System UI.", 15);
         note.setTextColor(MUTED);
         root.addView(note, cardParams());
 
@@ -172,23 +175,24 @@ public final class MainActivity extends Activity {
                 .putFloat(Settings.KEY_DAMPING, Settings.DEFAULT_DAMPING)
                 .putFloat(Settings.KEY_BLUR, Settings.DEFAULT_BLUR_DP)
                 .putBoolean(Settings.KEY_CENTER_CARD_TRANSITION, true)
+                .putBoolean(Settings.KEY_QS_EXPANSION_ANIMATION, true)
                 .putBoolean(Settings.KEY_TRANSITION_LOGGING, false)
                 .apply();
-        Toast.makeText(this, "已恢复本版推荐设置", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, "Réglages recommandés restaurés", Toast.LENGTH_SHORT).show();
         recreate();
     }
 
     private void confirmLauncherRestart() {
         new AlertDialog.Builder(this)
-                .setTitle("保存并重启桌面？")
-                .setMessage("桌面会短暂关闭。需要授予 Root 权限才能立即重启 One UI Home。")
-                .setNegativeButton("取消", null)
-                .setPositiveButton("保存并重启", (dialog, which) -> restartLauncher())
+                .setTitle("Redémarrer One UI Home ?")
+                .setMessage("L’écran d’accueil sera brièvement fermé. L’accès root est nécessaire pour le relancer immédiatement.")
+                .setNegativeButton("Annuler", null)
+                .setPositiveButton("Enregistrer et redémarrer", (dialog, which) -> restartLauncher())
                 .show();
     }
 
     private void restartLauncher() {
-        Toast.makeText(this, "正在请求 Root 重启桌面…", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, "Demande de redémarrage root…", Toast.LENGTH_SHORT).show();
         new Thread(() -> {
             Process process = null;
             try {
@@ -201,18 +205,18 @@ public final class MainActivity extends Activity {
                 boolean finished = process.waitFor(10, TimeUnit.SECONDS);
                 if (!finished) {
                     process.destroyForcibly();
-                    showRestartFailure("Root 命令超时。");
+                    showRestartFailure("La commande root a expiré.");
                 } else if (process.exitValue() == 0) {
                     runOnUiThread(() -> Toast.makeText(this,
-                            "One UI Home 已重启。", Toast.LENGTH_LONG).show());
+                            "One UI Home a redémarré.", Toast.LENGTH_LONG).show());
                 } else {
-                    showRestartFailure("Root 未授权或重启命令失败。");
+                    showRestartFailure("Accès root refusé ou échec de la commande.");
                 }
             } catch (IOException exception) {
-                showRestartFailure("无法使用 Root：" + exception.getMessage());
+                showRestartFailure("Accès root indisponible : " + exception.getMessage());
             } catch (InterruptedException exception) {
                 Thread.currentThread().interrupt();
-                showRestartFailure("重启请求被中断。");
+                showRestartFailure("La demande de redémarrage a été interrompue.");
             } finally {
                 if (process != null) process.destroy();
             }
@@ -221,9 +225,9 @@ public final class MainActivity extends Activity {
 
     private void showRestartFailure(String reason) {
         runOnUiThread(() -> new AlertDialog.Builder(this)
-                .setTitle("无法重启桌面")
-                .setMessage(reason + "\n\n请授予 Root 权限后重试，或在 LSPosed 中重启模块作用域。")
-                .setPositiveButton("确定", null)
+                .setTitle("Redémarrage impossible")
+                .setMessage(reason + "\n\nAutorisez l’accès root puis réessayez, ou redémarrez One UI Home depuis LSPosed.")
+                .setPositiveButton("OK", null)
                 .show());
     }
 

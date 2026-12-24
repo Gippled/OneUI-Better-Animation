@@ -11,6 +11,7 @@ final class Settings {
     static final String KEY_BLUR = "blur_dp";
     static final String KEY_TRANSITION_LOGGING = "transition_logging";
     static final String KEY_CENTER_CARD_TRANSITION = "center_card_transition";
+    static final String KEY_QS_EXPANSION_ANIMATION = "qs_expansion_animation";
 
     static final float DEFAULT_STIFFNESS = 200f;
     static final float DEFAULT_DAMPING = 0.60f;
@@ -49,6 +50,10 @@ final class Settings {
 
     static boolean centerCardTransition(SharedPreferences prefs) {
         return prefs.getBoolean(KEY_CENTER_CARD_TRANSITION, true);
+    }
+
+    static boolean qsExpansionAnimation(SharedPreferences prefs) {
+        return prefs.getBoolean(KEY_QS_EXPANSION_ANIMATION, true);
     }
 
     private static float clamp(float value, float fallback, float min, float max) {

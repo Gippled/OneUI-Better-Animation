@@ -23,9 +23,11 @@ force-stops One UI Home, then launches the home screen again. Spring velocity is
 modified; the platform's current velocity is left intact during interrupted animations.
 
 The settings activity uses a scrollable One UI-style menu modeled on the referenced
-video: a blue root-restart action, restored-recommended action, curve preview card,
-1–6 speed-point controls, animation/blur sliders, diagnostic options, and restart
-controls.
+video, with French labels, a blue root-restart action, a curve preview card, animation
+and blur sliders, diagnostic options, and restart controls. System UI also has an
+optional Quick Settings expansion effect: tile rows fade in with a short stagger,
+spring-soft scale, and upward settle, and reverse smoothly as the panel collapses.
+Restart System UI after enabling or changing the setting.
 
 **Centered-card app opening** is enabled by default. On Launcher3 builds that expose
 `AnimOpenProperties`, it expands the opening app surface from a centered, square crop

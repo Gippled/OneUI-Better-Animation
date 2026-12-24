@@ -1,18 +1,22 @@
 package com.gippled.oneuibetteranimation;
 
+import android.animation.ValueAnimator;
 import android.app.AndroidAppHelper;
 import android.app.Application;
-import android.animation.ValueAnimator;
 import android.content.Context;
 import android.database.Cursor;
 import android.graphics.Rect;
 import android.os.SystemClock;
+import android.view.View;
+import android.view.ViewGroup;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.Collections;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.WeakHashMap;
 
 import de.robv.android.xposed.IXposedHookLoadPackage;
 import de.robv.android.xposed.XC_MethodHook;
@@ -33,6 +37,8 @@ public final class AnimationHooks implements IXposedHookLoadPackage {
             Collections.newSetFromMap(new ConcurrentHashMap<>());
     private static final Set<Class<?>> HOOKED_CARD_ANIMATION_CLASSES =
             Collections.newSetFromMap(new ConcurrentHashMap<>());
+    private static final Set<Class<?>> HOOKED_QS_EXPANSION_CLASSES =
+            Collections.newSetFromMap(new ConcurrentHashMap<>());
     private static final Set<Method> HOOKED_ANIMATION_METHODS =
             Collections.newSetFromMap(new ConcurrentHashMap<>());
     private static final Set<String> MISSING_FIELDS = ConcurrentHashMap.newKeySet();
@@ -45,8 +51,10 @@ public final class AnimationHooks implements IXposedHookLoadPackage {
     private volatile float density = 1f;
     private volatile boolean transitionLogging;
     private volatile boolean centerCardTransition = true;
+    private volatile boolean qsExpansionAnimation = true;
     private volatile String packageName;
     private volatile long lastCardAnimationAt;
+    private final Map<View, ViewTransform> quickSettingsBaseTransforms = new WeakHashMap<>();
 
     @Override
     public void handleLoadPackage(XC_LoadPackage.LoadPackageParam loadPackageParam) {
@@ -87,6 +95,8 @@ public final class AnimationHooks implements IXposedHookLoadPackage {
                         Settings.KEY_TRANSITION_LOGGING)) != 0;
                 centerCardTransition = cursor.getInt(cursor.getColumnIndexOrThrow(
                         Settings.KEY_CENTER_CARD_TRANSITION)) != 0;
+                qsExpansionAnimation = cursor.getInt(cursor.getColumnIndexOrThrow(
+                        Settings.KEY_QS_EXPANSION_ANIMATION)) != 0;
                 hookValueAnimatorDiagnostics();
                 return;
             }
@@ -107,6 +117,7 @@ public final class AnimationHooks implements IXposedHookLoadPackage {
             blurDp = Settings.blurDp(prefs);
             transitionLogging = Settings.transitionLogging(prefs);
             centerCardTransition = Settings.centerCardTransition(prefs);
+            qsExpansionAnimation = Settings.qsExpansionAnimation(prefs);
             hookValueAnimatorDiagnostics();
         } catch (RuntimeException exception) {
             XposedBridge.log("Unable to read module settings for " + packageName + ": " + exception);
@@ -119,6 +130,9 @@ public final class AnimationHooks implements IXposedHookLoadPackage {
             protected void afterHookedMethod(MethodHookParam param) {
                 if (!(param.getResult() instanceof Class<?> loadedClass)) return;
                 String name = loadedClass.getName();
+                if ("com.android.systemui".equals(packageName)) {
+                    hookQuickSettingsExpansionClass(loadedClass);
+                }
                 if (transitionLogging) inspectTransitionClass(loadedClass);
                 if (loadedClass.getName().endsWith("AnimOpenProperties")) {
                     hookCardAnimationClass(loadedClass);
@@ -131,6 +145,140 @@ public final class AnimationHooks implements IXposedHookLoadPackage {
                 }
             }
         });
+    }
+
+    private void hookQuickSettingsExpansionClass(Class<?> type) {
+        if (!qsExpansionAnimation) return;
+        String className = type.getName().toLowerCase(java.util.Locale.ROOT);
+        if (!(className.startsWith("com.android.systemui")
+                && (className.contains(".qs.") || className.contains("quicksettings")))) {
+            return;
+        }
+        if (!HOOKED_QS_EXPANSION_CLASSES.add(type)) return;
+
+        for (Method method : type.getDeclaredMethods()) {
+            String methodName = method.getName();
+            if (!methodName.equals("setQsExpansion")
+                    && !(methodName.equals("setExpansion")
+                    && className.contains("qspanel"))) continue;
+            boolean hasFloat = false;
+            for (Class<?> parameter : method.getParameterTypes()) {
+                hasFloat |= parameter == float.class;
+            }
+            if (!hasFloat) continue;
+
+            XposedBridge.hookMethod(method, new XC_MethodHook() {
+                @Override
+                protected void afterHookedMethod(MethodHookParam param) {
+                    if (!qsExpansionAnimation) return;
+                    Float fraction = firstFloatArgument(param.args);
+                    if (fraction == null) return;
+                    ViewGroup root = findQuickSettingsRoot(param.thisObject);
+                    if (root != null) {
+                        animateQuickSettingsTiles(root, fraction, 0);
+                    }
+                }
+            });
+        }
+    }
+
+    private Float firstFloatArgument(Object[] arguments) {
+        for (Object argument : arguments) {
+            if (argument instanceof Float value && Float.isFinite(value)) {
+                return Math.max(0f, Math.min(1f, value));
+            }
+        }
+        return null;
+    }
+
+    private ViewGroup findQuickSettingsRoot(Object target) {
+        if (target instanceof ViewGroup group) return group;
+        for (Class<?> type = target.getClass();
+             type != null && type != Object.class; type = type.getSuperclass()) {
+            for (Field field : type.getDeclaredFields()) {
+                if (!View.class.isAssignableFrom(field.getType())) continue;
+                try {
+                    field.setAccessible(true);
+                    Object value = field.get(target);
+                    if (value instanceof ViewGroup group) return group;
+                } catch (IllegalAccessException | RuntimeException ignored) {
+                    // The next view field or superclass may still expose the panel.
+                }
+            }
+        }
+        return null;
+    }
+
+    private void animateQuickSettingsTiles(ViewGroup parent, float expansion, int depth) {
+        if (depth > 8) return;
+        String className = parent.getClass().getName().toLowerCase(java.util.Locale.ROOT);
+        if (className.contains("tilelayout") || className.contains("tile_layout")) {
+            int tileIndex = 0;
+            for (int index = 0; index < parent.getChildCount(); index++) {
+                View tile = parent.getChildAt(index);
+                if (tile.getVisibility() == View.GONE) continue;
+                animateQuickSettingsTile(tile, expansion, tileIndex++);
+            }
+            return;
+        }
+        for (int index = 0; index < parent.getChildCount(); index++) {
+            View child = parent.getChildAt(index);
+            if (child instanceof ViewGroup childGroup) {
+                animateQuickSettingsTiles(childGroup, expansion, depth + 1);
+            }
+        }
+    }
+
+    private void animateQuickSettingsTile(View tile, float expansion, int index) {
+        if (expansion <= 0f || expansion >= 1f) {
+            ViewTransform base;
+            synchronized (quickSettingsBaseTransforms) {
+                base = quickSettingsBaseTransforms.remove(tile);
+            }
+            if (base != null) base.apply(tile);
+            return;
+        }
+        ViewTransform base;
+        synchronized (quickSettingsBaseTransforms) {
+            base = quickSettingsBaseTransforms.computeIfAbsent(tile, ViewTransform::new);
+        }
+
+        float delay = Math.min(0.22f, index * 0.045f);
+        float progress = Math.max(0f, Math.min(1f, (expansion - delay) / (1f - delay)));
+        float spring = (float) (1f - Math.exp(-7f * progress) * Math.cos(8f * progress));
+        spring = Math.max(0f, Math.min(1.03f, spring));
+        float alpha = Math.min(1f, progress * 1.65f);
+        float scale = 0.92f + 0.08f * spring;
+
+        tile.setAlpha(base.alpha * alpha);
+        tile.setScaleX(base.scaleX * scale);
+        tile.setScaleY(base.scaleY * scale);
+        tile.setTranslationY(base.translationY + dp(tile.getContext(), 16f) * (1f - spring));
+    }
+
+    private float dp(Context context, float value) {
+        return value * context.getResources().getDisplayMetrics().density;
+    }
+
+    private static final class ViewTransform {
+        final float alpha;
+        final float scaleX;
+        final float scaleY;
+        final float translationY;
+
+        ViewTransform(View view) {
+            alpha = view.getAlpha();
+            scaleX = view.getScaleX();
+            scaleY = view.getScaleY();
+            translationY = view.getTranslationY();
+        }
+
+        void apply(View view) {
+            view.setAlpha(alpha);
+            view.setScaleX(scaleX);
+            view.setScaleY(scaleY);
+            view.setTranslationY(translationY);
+        }
     }
 
     private void hookSpringClass(ClassLoader classLoader, String className) {
