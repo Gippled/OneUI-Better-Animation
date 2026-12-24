@@ -127,7 +127,7 @@ public final class MainActivity extends Activity {
 
         root.addView(sectionTitle("动画速度"), cardParams());
         addSeekSetting(root, "Stiffness · 刚度", 80, 500,
-                Settings.stiffness(preferences), Settings.KEY_STIFFNESS, 0);
+                Math.round(Settings.stiffness(preferences)), Settings.KEY_STIFFNESS, 0);
         addSeekSetting(root, "Damping Ratio · 阻尼", 35, 100,
                 Math.round(Settings.damping(preferences) * 100),
                 Settings.KEY_DAMPING, 0);
