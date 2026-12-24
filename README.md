@@ -22,11 +22,17 @@ One UI Home/System UI after changing them. The restart button requests root acce
 force-stops One UI Home, then launches the home screen again. Spring velocity is not
 modified; the platform's current velocity is left intact during interrupted animations.
 
+**Centered-card app opening** is enabled by default. On Launcher3 builds that expose
+`AnimOpenProperties`, it expands the opening app surface from a centered, square crop
+(16% of the shorter screen dimension), caps its corner radius at 24 dp, and suppresses
+the full-size icon overlay. The launcher's native close-to-icon animation is left
+unchanged. If One UI renames or removes the Launcher3 class/fields, this optional
+adjustment is skipped rather than changing unrelated surfaces.
+
 Enable **Log transition rects and timing** and restart the target process to collect
 diagnostics. Xposed logs include `[OneUIAnimHook]` with surface crop/corner-radius
 calls, spring durations, and candidate launcher transition fields. This is intended
-to identify the device's actual close-transition path before applying launcher-
-specific bounds or overlay changes.
+to verify the resolved card bounds and observe animation timing on the device.
 
 ## Settings sharing
 

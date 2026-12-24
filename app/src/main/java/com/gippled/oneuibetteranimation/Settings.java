@@ -10,6 +10,7 @@ final class Settings {
     static final String KEY_DAMPING = "damping_ratio";
     static final String KEY_BLUR = "blur_dp";
     static final String KEY_TRANSITION_LOGGING = "transition_logging";
+    static final String KEY_CENTER_CARD_TRANSITION = "center_card_transition";
 
     static final float DEFAULT_STIFFNESS = 200f;
     static final float DEFAULT_DAMPING = 0.60f;
@@ -44,6 +45,10 @@ final class Settings {
 
     static boolean transitionLogging(SharedPreferences prefs) {
         return prefs.getBoolean(KEY_TRANSITION_LOGGING, false);
+    }
+
+    static boolean centerCardTransition(SharedPreferences prefs) {
+        return prefs.getBoolean(KEY_CENTER_CARD_TRANSITION, true);
     }
 
     private static float clamp(float value, float fallback, float min, float max) {

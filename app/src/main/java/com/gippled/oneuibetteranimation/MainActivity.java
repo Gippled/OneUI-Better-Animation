@@ -44,6 +44,16 @@ public final class MainActivity extends Activity {
         subtitleParams.topMargin = dp(8);
         root.addView(subtitle, subtitleParams);
 
+        CheckBox centerCard = new CheckBox(this);
+        centerCard.setText("Centered-card app opening");
+        centerCard.setTextColor(WHITE);
+        centerCard.setButtonTintList(ColorStateList.valueOf(WHITE));
+        centerCard.setChecked(Settings.centerCardTransition(preferences));
+        centerCard.setOnCheckedChangeListener((button, checked) ->
+                preferences.edit()
+                        .putBoolean(Settings.KEY_CENTER_CARD_TRANSITION, checked).apply());
+        root.addView(centerCard, matchWrap());
+
         addSlider(root, "Stiffness", 80, 500, Settings.stiffness(preferences),
                 Settings.KEY_STIFFNESS, 0);
         addSlider(root, "Damping Ratio", 0.35f, 1f, Settings.damping(preferences),

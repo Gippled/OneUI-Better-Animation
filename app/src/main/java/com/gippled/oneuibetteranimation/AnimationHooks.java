@@ -2,6 +2,7 @@ package com.gippled.oneuibetteranimation;
 
 import android.app.AndroidAppHelper;
 import android.app.Application;
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.database.Cursor;
 import android.graphics.Rect;
@@ -24,9 +25,13 @@ public final class AnimationHooks implements IXposedHookLoadPackage {
             Collections.newSetFromMap(new ConcurrentHashMap<>());
     private static final Set<Class<?>> HOOKED_BLUR_CLASSES =
             Collections.newSetFromMap(new ConcurrentHashMap<>());
+    private static final Set<Method> HOOKED_RADIUS_METHODS =
+            Collections.newSetFromMap(new ConcurrentHashMap<>());
     private static final Set<Class<?>> HOOKED_ANIMATION_CLASSES =
             Collections.newSetFromMap(new ConcurrentHashMap<>());
     private static final Set<Class<?>> INSPECTED_TRANSITION_CLASSES =
+            Collections.newSetFromMap(new ConcurrentHashMap<>());
+    private static final Set<Class<?>> HOOKED_CARD_ANIMATION_CLASSES =
             Collections.newSetFromMap(new ConcurrentHashMap<>());
     private static final Set<Method> HOOKED_ANIMATION_METHODS =
             Collections.newSetFromMap(new ConcurrentHashMap<>());
@@ -39,10 +44,13 @@ public final class AnimationHooks implements IXposedHookLoadPackage {
     private volatile float blurDp = Settings.DEFAULT_BLUR_DP;
     private volatile float density = 1f;
     private volatile boolean transitionLogging;
+    private volatile boolean centerCardTransition = true;
+    private volatile String packageName;
+    private volatile long lastCardAnimationAt;
 
     @Override
     public void handleLoadPackage(XC_LoadPackage.LoadPackageParam loadPackageParam) {
-        String packageName = loadPackageParam.packageName;
+        packageName = loadPackageParam.packageName;
         if (!"com.sec.android.app.launcher".equals(packageName)
                 && !"com.android.systemui".equals(packageName)) {
             return;
@@ -77,6 +85,9 @@ public final class AnimationHooks implements IXposedHookLoadPackage {
                 blurDp = cursor.getFloat(cursor.getColumnIndexOrThrow(Settings.KEY_BLUR));
                 transitionLogging = cursor.getInt(cursor.getColumnIndexOrThrow(
                         Settings.KEY_TRANSITION_LOGGING)) != 0;
+                centerCardTransition = cursor.getInt(cursor.getColumnIndexOrThrow(
+                        Settings.KEY_CENTER_CARD_TRANSITION)) != 0;
+                hookValueAnimatorDiagnostics();
                 return;
             }
         } catch (RuntimeException exception) {
@@ -95,6 +106,8 @@ public final class AnimationHooks implements IXposedHookLoadPackage {
             damping = Settings.damping(prefs);
             blurDp = Settings.blurDp(prefs);
             transitionLogging = Settings.transitionLogging(prefs);
+            centerCardTransition = Settings.centerCardTransition(prefs);
+            hookValueAnimatorDiagnostics();
         } catch (RuntimeException exception) {
             XposedBridge.log("Unable to read module settings for " + packageName + ": " + exception);
         }
@@ -107,6 +120,9 @@ public final class AnimationHooks implements IXposedHookLoadPackage {
                 if (!(param.getResult() instanceof Class<?> loadedClass)) return;
                 String name = loadedClass.getName();
                 if (transitionLogging) inspectTransitionClass(loadedClass);
+                if (loadedClass.getName().endsWith("AnimOpenProperties")) {
+                    hookCardAnimationClass(loadedClass);
+                }
                 if (name.endsWith("SpringForce")) {
                     hookSpring(loadedClass);
                 } else if (name.endsWith("SpringAnimation")) {
@@ -189,7 +205,7 @@ public final class AnimationHooks implements IXposedHookLoadPackage {
         } catch (NoSuchFieldError ignored) {
             String missing = instance.getClass().getName() + "." + name;
             if (MISSING_FIELDS.add(missing)) {
-                XposedBridge.log("Spring field unavailable; setter hooks will be used when present: "
+                XposedBridge.log("Float field unavailable; override skipped for "
                         + missing);
             }
         } catch (IllegalAccessException exception) {
@@ -206,6 +222,9 @@ public final class AnimationHooks implements IXposedHookLoadPackage {
         if (!HOOKED_BLUR_CLASSES.add(blurClass)) return;
         for (Method method : blurClass.getDeclaredMethods()) {
             String methodName = method.getName();
+            if (methodName.equals("setCornerRadius")) {
+                hookCornerRadius(method);
+            }
             if (transitionLogging && (methodName.equals("setWindowCrop")
                     || methodName.equals("setCrop")
                     || methodName.equals("setCornerRadius")
@@ -231,6 +250,38 @@ public final class AnimationHooks implements IXposedHookLoadPackage {
                 }
             });
         }
+    }
+
+    private void hookCornerRadius(Method method) {
+        if (!HOOKED_RADIUS_METHODS.add(method)) return;
+        boolean hasFloat = false;
+        for (Class<?> parameter : method.getParameterTypes()) {
+            hasFloat |= parameter == float.class;
+        }
+        if (!hasFloat) return;
+        XposedBridge.hookMethod(method, new XC_MethodHook() {
+            @Override
+            protected void beforeHookedMethod(MethodHookParam param) {
+                if (!centerCardTransition
+                        || !"com.sec.android.app.launcher".equals(packageName)
+                        || SystemClock.elapsedRealtime() - lastCardAnimationAt > 900) return;
+                float maximumRadius = 24f * density;
+                for (int i = 0; i < param.args.length; i++) {
+                    if (!(param.args[i] instanceof Float radius)) continue;
+                    float resolvedRadius = Float.isFinite(radius)
+                            ? Math.min(Math.max(0f, radius), maximumRadius)
+                            : 0f;
+                    if (resolvedRadius != radius) {
+                        param.args[i] = resolvedRadius;
+                        if (transitionLogging) {
+                            logDiagnostic("cornerRadius clamped " + radius + " -> "
+                                    + resolvedRadius + "px");
+                        }
+                    }
+                    break;
+                }
+            }
+        });
     }
 
     private void hookSurfaceDiagnostic(Method method) {
@@ -292,10 +343,71 @@ public final class AnimationHooks implements IXposedHookLoadPackage {
                 if (name.equals("start")) {
                     hookAnimationMethod(method, true);
                 } else if (name.equals("endAnimationInternal")
-                        || name.equals("cancel") || name.equals("skipToEnd")) {
+                        || name.equals("cancel") || name.equals("end")
+                        || name.equals("skipToEnd")) {
                     hookAnimationMethod(method, false);
                 }
             }
+        }
+    }
+
+    private void hookValueAnimatorDiagnostics() {
+        if (transitionLogging && "com.sec.android.app.launcher".equals(packageName)) {
+            hookAnimationTiming(ValueAnimator.class);
+        }
+    }
+
+    private void hookCardAnimationClass(Class<?> propertiesClass) {
+        if (!HOOKED_CARD_ANIMATION_CLASSES.add(propertiesClass)) return;
+        XposedBridge.hookAllConstructors(propertiesClass, new XC_MethodHook() {
+            @Override
+            protected void afterHookedMethod(MethodHookParam param) {
+                if (!centerCardTransition
+                        || !"com.sec.android.app.launcher".equals(packageName)) return;
+                Rect targetBounds = null;
+                for (Object argument : param.args) {
+                    if (argument instanceof Rect rect && rect.width() > 0 && rect.height() > 0) {
+                        targetBounds = rect;
+                        break;
+                    }
+                }
+                if (targetBounds == null) {
+                    logDiagnostic("center-card transition skipped: target window bounds unavailable "
+                            + propertiesClass.getName());
+                    return;
+                }
+
+                int cardSide = Math.max(1, Math.round(
+                        Math.min(targetBounds.width(), targetBounds.height()) * 0.16f));
+                lastCardAnimationAt = SystemClock.elapsedRealtime();
+                int centerX = targetBounds.centerX();
+                int centerY = targetBounds.centerY();
+                setIntFieldIfPresent(param.thisObject, "cropCenterXStart", centerX);
+                setIntFieldIfPresent(param.thisObject, "cropCenterYStart", centerY);
+                setIntFieldIfPresent(param.thisObject, "cropWidthStart", cardSide);
+                setIntFieldIfPresent(param.thisObject, "cropHeightStart", cardSide);
+                setFloatFieldIfPresent(param.thisObject, "iconAlphaStart", 0f);
+
+                int half = cardSide / 2;
+                Rect resolvedBounds = new Rect(centerX - half, centerY - half,
+                        centerX - half + cardSide, centerY - half + cardSide);
+                logDiagnostic("center-card targetRect=" + resolvedBounds
+                        + " windowBounds=" + targetBounds);
+            }
+        });
+    }
+
+    private void setIntFieldIfPresent(Object instance, String name, int value) {
+        try {
+            Field field = XposedHelpers.findField(instance.getClass(), name);
+            field.setInt(instance, value);
+        } catch (NoSuchFieldError ignored) {
+            String missing = instance.getClass().getName() + "." + name;
+            if (MISSING_FIELDS.add(missing)) {
+                logDiagnostic("center-card field unavailable: " + missing);
+            }
+        } catch (IllegalAccessException exception) {
+            XposedBridge.log("Unable to update " + name + ": " + exception);
         }
     }
 
@@ -307,11 +419,15 @@ public final class AnimationHooks implements IXposedHookLoadPackage {
                 if (!transitionLogging) return;
                 if (start) {
                     ANIMATION_STARTS.put(param.thisObject, SystemClock.elapsedRealtime());
+                    if (param.thisObject instanceof ValueAnimator valueAnimator) {
+                        logDiagnostic("value animator duration=" + valueAnimator.getDuration()
+                                + "ms class=" + param.thisObject.getClass().getName());
+                    }
                     return;
                 }
                 Long startedAt = ANIMATION_STARTS.remove(param.thisObject);
                 if (startedAt != null) {
-                    logDiagnostic("spring duration="
+                    logDiagnostic("animation duration="
                             + (SystemClock.elapsedRealtime() - startedAt)
                             + "ms class=" + param.thisObject.getClass().getName());
                 }
