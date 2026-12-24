@@ -1,15 +1,22 @@
 package com.gippled.oneuibetteranimation;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.LinearLayout;
 import android.widget.SeekBar;
 import android.widget.TextView;
+import android.widget.Toast;
+
+import java.io.IOException;
+import java.util.concurrent.TimeUnit;
 
 public final class MainActivity extends Activity {
     private static final int WHITE = Color.WHITE;
@@ -50,7 +57,81 @@ public final class MainActivity extends Activity {
         noteParams.topMargin = dp(20);
         root.addView(note, noteParams);
 
+        CheckBox diagnostics = new CheckBox(this);
+        diagnostics.setText("Log transition rects and timing (restart required)");
+        diagnostics.setTextColor(WHITE);
+        diagnostics.setButtonTintList(ColorStateList.valueOf(WHITE));
+        diagnostics.setChecked(Settings.transitionLogging(preferences));
+        diagnostics.setOnCheckedChangeListener((button, checked) ->
+                preferences.edit().putBoolean(Settings.KEY_TRANSITION_LOGGING, checked).apply());
+        LinearLayout.LayoutParams diagnosticsParams = matchWrap();
+        diagnosticsParams.topMargin = dp(12);
+        root.addView(diagnostics, diagnosticsParams);
+
+        Button restartButton = new Button(this);
+        restartButton.setText("Restart One UI Home");
+        restartButton.setTextColor(WHITE);
+        restartButton.setBackgroundTintList(ColorStateList.valueOf(0xFF202020));
+        restartButton.setOnClickListener(view -> confirmLauncherRestart());
+        LinearLayout.LayoutParams restartParams = matchWrap();
+        restartParams.topMargin = dp(16);
+        root.addView(restartButton, restartParams);
+
         setContentView(root);
+    }
+
+    private void confirmLauncherRestart() {
+        new AlertDialog.Builder(this)
+                .setTitle("Restart One UI Home?")
+                .setMessage("The home screen will briefly close. Root access may be requested.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Restart", (dialog, which) -> restartLauncher())
+                .show();
+    }
+
+    private void restartLauncher() {
+        Toast.makeText(this, "Requesting One UI Home restart…", Toast.LENGTH_SHORT).show();
+        Thread restartThread = new Thread(() -> {
+            Process process = null;
+            try {
+                process = new ProcessBuilder("su", "-c",
+                        "am force-stop com.sec.android.app.launcher"
+                                + " && monkey -p com.sec.android.app.launcher 1")
+                        .redirectErrorStream(true)
+                        .redirectOutput(new java.io.File("/dev/null"))
+                        .start();
+                boolean finished = process.waitFor(10, TimeUnit.SECONDS);
+                if (!finished) {
+                    process.destroyForcibly();
+                    showRestartFailure("The root command timed out.");
+                } else if (process.exitValue() == 0) {
+                    runOnUiThread(() -> Toast.makeText(this,
+                            "One UI Home restarted.", Toast.LENGTH_LONG).show());
+                } else {
+                    showRestartFailure("Root access was denied or the restart command failed.");
+                }
+            } catch (IOException exception) {
+                showRestartFailure("Root access is unavailable: " + exception.getMessage());
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+                showRestartFailure("The restart request was interrupted.");
+            } finally {
+                if (process != null) process.destroy();
+            }
+        }, "oneui-home-restart");
+        restartThread.start();
+    }
+
+    private void showRestartFailure(String reason) {
+        runOnUiThread(() -> {
+            Toast.makeText(this, "Could not restart One UI Home.", Toast.LENGTH_LONG).show();
+            new AlertDialog.Builder(this)
+                    .setTitle("Restart unavailable")
+                    .setMessage(reason + "\n\nGrant root access to this app and try again, "
+                            + "or restart One UI Home from LSPosed to apply settings.")
+                    .setPositiveButton("OK", null)
+                    .show();
+        });
     }
 
     private void addSlider(LinearLayout parent, String label, float min, float max,

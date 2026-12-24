@@ -1,8 +1,11 @@
 package com.gippled.oneuibetteranimation;
 
+import android.app.AndroidAppHelper;
 import android.app.Application;
 import android.content.Context;
 import android.database.Cursor;
+import android.graphics.Rect;
+import android.os.SystemClock;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -10,7 +13,6 @@ import java.util.Collections;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
-import android.app.AndroidAppHelper;
 import de.robv.android.xposed.IXposedHookLoadPackage;
 import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XposedBridge;
@@ -24,12 +26,19 @@ public final class AnimationHooks implements IXposedHookLoadPackage {
             Collections.newSetFromMap(new ConcurrentHashMap<>());
     private static final Set<Class<?>> HOOKED_ANIMATION_CLASSES =
             Collections.newSetFromMap(new ConcurrentHashMap<>());
+    private static final Set<Class<?>> INSPECTED_TRANSITION_CLASSES =
+            Collections.newSetFromMap(new ConcurrentHashMap<>());
+    private static final Set<Method> HOOKED_ANIMATION_METHODS =
+            Collections.newSetFromMap(new ConcurrentHashMap<>());
     private static final Set<String> MISSING_FIELDS = ConcurrentHashMap.newKeySet();
+    private static final ConcurrentHashMap<Object, Long> ANIMATION_STARTS =
+            new ConcurrentHashMap<>();
 
     private volatile float stiffness = Settings.DEFAULT_STIFFNESS;
     private volatile float damping = Settings.DEFAULT_DAMPING;
     private volatile float blurDp = Settings.DEFAULT_BLUR_DP;
     private volatile float density = 1f;
+    private volatile boolean transitionLogging;
 
     @Override
     public void handleLoadPackage(XC_LoadPackage.LoadPackageParam loadPackageParam) {
@@ -55,7 +64,6 @@ public final class AnimationHooks implements IXposedHookLoadPackage {
                 "androidx.dynamicanimation.animation.SpringForce");
         hookBlurClass(loadPackageParam.classLoader, "android.view.Window");
         hookBlurClass(loadPackageParam.classLoader, "android.view.SurfaceControl$Transaction");
-
         hookClassLoading();
     }
 
@@ -67,6 +75,8 @@ public final class AnimationHooks implements IXposedHookLoadPackage {
                 stiffness = cursor.getFloat(cursor.getColumnIndexOrThrow(Settings.KEY_STIFFNESS));
                 damping = cursor.getFloat(cursor.getColumnIndexOrThrow(Settings.KEY_DAMPING));
                 blurDp = cursor.getFloat(cursor.getColumnIndexOrThrow(Settings.KEY_BLUR));
+                transitionLogging = cursor.getInt(cursor.getColumnIndexOrThrow(
+                        Settings.KEY_TRANSITION_LOGGING)) != 0;
                 return;
             }
         } catch (RuntimeException exception) {
@@ -84,6 +94,7 @@ public final class AnimationHooks implements IXposedHookLoadPackage {
             stiffness = Settings.stiffness(prefs);
             damping = Settings.damping(prefs);
             blurDp = Settings.blurDp(prefs);
+            transitionLogging = Settings.transitionLogging(prefs);
         } catch (RuntimeException exception) {
             XposedBridge.log("Unable to read module settings for " + packageName + ": " + exception);
         }
@@ -95,10 +106,12 @@ public final class AnimationHooks implements IXposedHookLoadPackage {
             protected void afterHookedMethod(MethodHookParam param) {
                 if (!(param.getResult() instanceof Class<?> loadedClass)) return;
                 String name = loadedClass.getName();
+                if (transitionLogging) inspectTransitionClass(loadedClass);
                 if (name.endsWith("SpringForce")) {
                     hookSpring(loadedClass);
                 } else if (name.endsWith("SpringAnimation")) {
                     hookSpringAnimation(loadedClass);
+                    if (transitionLogging) hookAnimationTiming(loadedClass);
                 }
             }
         });
@@ -114,12 +127,11 @@ public final class AnimationHooks implements IXposedHookLoadPackage {
         XposedBridge.hookAllConstructors(springClass, new XC_MethodHook() {
             @Override
             protected void afterHookedMethod(MethodHookParam param) {
-                setFloatFieldIfPresent(param.thisObject, "mStiffness", stiffness);
-                setFloatFieldIfPresent(param.thisObject, "mDampingRatio", damping);
+                applySpringValues(param.thisObject);
             }
         });
-        hookSpringSetter(springClass, "setStiffness", () -> stiffness);
-        hookSpringSetter(springClass, "setDampingRatio", () -> damping);
+        hookSpringSetter(springClass, "setStiffness", this::safeStiffness);
+        hookSpringSetter(springClass, "setDampingRatio", this::safeDamping);
     }
 
     private void hookSpringAnimation(Class<?> animationClass) {
@@ -129,14 +141,15 @@ public final class AnimationHooks implements IXposedHookLoadPackage {
             XposedBridge.hookMethod(method, new XC_MethodHook() {
                 @Override
                 protected void beforeHookedMethod(MethodHookParam param) {
-                    Object spring = param.args[0];
-                    if (spring != null) {
-                        setFloatFieldIfPresent(spring, "mStiffness", stiffness);
-                        setFloatFieldIfPresent(spring, "mDampingRatio", damping);
-                    }
+                    if (param.args[0] != null) applySpringValues(param.args[0]);
                 }
             });
         }
+    }
+
+    private void applySpringValues(Object spring) {
+        setFloatFieldIfPresent(spring, "mStiffness", safeStiffness());
+        setFloatFieldIfPresent(spring, "mDampingRatio", safeDamping());
     }
 
     private void hookSpringSetter(Class<?> springClass, String methodName, FloatValue value) {
@@ -154,6 +167,19 @@ public final class AnimationHooks implements IXposedHookLoadPackage {
 
     private interface FloatValue {
         float get();
+    }
+
+    private float safeStiffness() {
+        return clamp(stiffness, Settings.DEFAULT_STIFFNESS, 80f, 500f);
+    }
+
+    private float safeDamping() {
+        return clamp(damping, Settings.DEFAULT_DAMPING, 0.35f, 1f);
+    }
+
+    private float clamp(float value, float fallback, float min, float max) {
+        if (!Float.isFinite(value)) return fallback;
+        return Math.max(min, Math.min(max, value));
     }
 
     private void setFloatFieldIfPresent(Object instance, String name, float value) {
@@ -179,7 +205,15 @@ public final class AnimationHooks implements IXposedHookLoadPackage {
     private void hookBlur(Class<?> blurClass) {
         if (!HOOKED_BLUR_CLASSES.add(blurClass)) return;
         for (Method method : blurClass.getDeclaredMethods()) {
-            if (!method.getName().equals("setBackgroundBlurRadius")) continue;
+            String methodName = method.getName();
+            if (transitionLogging && (methodName.equals("setWindowCrop")
+                    || methodName.equals("setCrop")
+                    || methodName.equals("setCornerRadius")
+                    || methodName.equals("setMatrix")
+                    || methodName.equals("setPosition"))) {
+                hookSurfaceDiagnostic(method);
+            }
+            if (!methodName.equals("setBackgroundBlurRadius")) continue;
             boolean hasInteger = false;
             for (Class<?> parameter : method.getParameterTypes()) {
                 hasInteger |= parameter == int.class;
@@ -197,5 +231,95 @@ public final class AnimationHooks implements IXposedHookLoadPackage {
                 }
             });
         }
+    }
+
+    private void hookSurfaceDiagnostic(Method method) {
+        XposedBridge.hookMethod(method, new XC_MethodHook() {
+            @Override
+            protected void beforeHookedMethod(MethodHookParam param) {
+                if (!transitionLogging) return;
+                StringBuilder message = new StringBuilder("surface ")
+                        .append(method.getName()).append('(');
+                for (int i = 0; i < param.args.length; i++) {
+                    if (i > 0) message.append(", ");
+                    Object argument = param.args[i];
+                    if (argument instanceof Rect rect) {
+                        message.append("targetRect=").append(rect);
+                    } else {
+                        message.append(String.valueOf(argument));
+                    }
+                }
+                logDiagnostic(message.append(')').toString());
+            }
+        });
+    }
+
+    private void inspectTransitionClass(Class<?> type) {
+        String name = type.getName().toLowerCase(java.util.Locale.ROOT);
+        if (!(name.startsWith("com.android.launcher3")
+                || name.startsWith("com.sec.android.app.launcher"))
+                || !(name.contains("transition") || name.contains("quickstep")
+                || name.contains("animation") || name.contains("taskview"))) {
+            return;
+        }
+        if (!INSPECTED_TRANSITION_CLASSES.add(type)) return;
+
+        StringBuilder details = new StringBuilder("class ").append(type.getName());
+        for (Field field : type.getDeclaredFields()) {
+            Class<?> fieldType = field.getType();
+            String fieldName = field.getName().toLowerCase(java.util.Locale.ROOT);
+            if (Rect.class.isAssignableFrom(fieldType)
+                    || fieldName.matches(".*(rect|bound|radius|duration|scale|clip).*")) {
+                details.append(" field=").append(field.getName())
+                        .append(':').append(fieldType.getSimpleName());
+            }
+        }
+        for (Method method : type.getDeclaredMethods()) {
+            String methodName = method.getName().toLowerCase(java.util.Locale.ROOT);
+            if (methodName.contains("transition") || methodName.contains("target")
+                    || methodName.contains("duration") || methodName.contains("bound")) {
+                details.append(" method=").append(method.getName());
+            }
+        }
+        logDiagnostic(details.toString());
+    }
+
+    private void hookAnimationTiming(Class<?> animationClass) {
+        for (Class<?> current = animationClass;
+             current != null && current != Object.class; current = current.getSuperclass()) {
+            for (Method method : current.getDeclaredMethods()) {
+                String name = method.getName();
+                if (name.equals("start")) {
+                    hookAnimationMethod(method, true);
+                } else if (name.equals("endAnimationInternal")
+                        || name.equals("cancel") || name.equals("skipToEnd")) {
+                    hookAnimationMethod(method, false);
+                }
+            }
+        }
+    }
+
+    private void hookAnimationMethod(Method method, boolean start) {
+        if (!HOOKED_ANIMATION_METHODS.add(method)) return;
+        XposedBridge.hookMethod(method, new XC_MethodHook() {
+            @Override
+            protected void afterHookedMethod(MethodHookParam param) {
+                if (!transitionLogging) return;
+                if (start) {
+                    ANIMATION_STARTS.put(param.thisObject, SystemClock.elapsedRealtime());
+                    return;
+                }
+                Long startedAt = ANIMATION_STARTS.remove(param.thisObject);
+                if (startedAt != null) {
+                    logDiagnostic("spring duration="
+                            + (SystemClock.elapsedRealtime() - startedAt)
+                            + "ms class=" + param.thisObject.getClass().getName());
+                }
+            }
+        });
+    }
+
+    private void logDiagnostic(String message) {
+        XposedBridge.log("[OneUIAnimHook] " + message);
     }
 }

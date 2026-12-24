@@ -9,6 +9,7 @@ final class Settings {
     static final String KEY_STIFFNESS = "stiffness";
     static final String KEY_DAMPING = "damping_ratio";
     static final String KEY_BLUR = "blur_dp";
+    static final String KEY_TRANSITION_LOGGING = "transition_logging";
 
     static final float DEFAULT_STIFFNESS = 200f;
     static final float DEFAULT_DAMPING = 0.60f;
@@ -28,18 +29,25 @@ final class Settings {
     }
 
     static float stiffness(SharedPreferences prefs) {
-        return clamp(prefs.getFloat(KEY_STIFFNESS, DEFAULT_STIFFNESS), 80f, 500f);
+        return clamp(prefs.getFloat(KEY_STIFFNESS, DEFAULT_STIFFNESS),
+                DEFAULT_STIFFNESS, 80f, 500f);
     }
 
     static float damping(SharedPreferences prefs) {
-        return clamp(prefs.getFloat(KEY_DAMPING, DEFAULT_DAMPING), 0.35f, 1f);
+        return clamp(prefs.getFloat(KEY_DAMPING, DEFAULT_DAMPING),
+                DEFAULT_DAMPING, 0.35f, 1f);
     }
 
     static float blurDp(SharedPreferences prefs) {
-        return clamp(prefs.getFloat(KEY_BLUR, DEFAULT_BLUR_DP), 0f, 40f);
+        return clamp(prefs.getFloat(KEY_BLUR, DEFAULT_BLUR_DP), DEFAULT_BLUR_DP, 0f, 40f);
     }
 
-    private static float clamp(float value, float min, float max) {
+    static boolean transitionLogging(SharedPreferences prefs) {
+        return prefs.getBoolean(KEY_TRANSITION_LOGGING, false);
+    }
+
+    private static float clamp(float value, float fallback, float min, float max) {
+        if (!Float.isFinite(value)) return fallback;
         return Math.max(min, Math.min(max, value));
     }
 }

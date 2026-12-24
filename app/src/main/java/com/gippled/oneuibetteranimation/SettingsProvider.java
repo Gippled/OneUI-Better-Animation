@@ -28,10 +28,12 @@ public final class SettingsProvider extends ContentProvider {
         }
         var prefs = Settings.open(context);
         MatrixCursor cursor = new MatrixCursor(new String[] {
-                Settings.KEY_STIFFNESS, Settings.KEY_DAMPING, Settings.KEY_BLUR
+                Settings.KEY_STIFFNESS, Settings.KEY_DAMPING, Settings.KEY_BLUR,
+                Settings.KEY_TRANSITION_LOGGING
         });
         cursor.addRow(new Object[] {
-                Settings.stiffness(prefs), Settings.damping(prefs), Settings.blurDp(prefs)
+                Settings.stiffness(prefs), Settings.damping(prefs), Settings.blurDp(prefs),
+                Settings.transitionLogging(prefs) ? 1 : 0
         });
         return cursor;
     }
