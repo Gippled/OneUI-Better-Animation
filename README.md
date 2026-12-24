@@ -22,6 +22,11 @@ One UI Home/System UI after changing them. The restart button requests root acce
 force-stops One UI Home, then launches the home screen again. Spring velocity is not
 modified; the platform's current velocity is left intact during interrupted animations.
 
+The settings activity uses a scrollable One UI-style menu modeled on the referenced
+video: a blue root-restart action, restored-recommended action, curve preview card,
+1–6 speed-point controls, animation/blur sliders, diagnostic options, and restart
+controls.
+
 **Centered-card app opening** is enabled by default. On Launcher3 builds that expose
 `AnimOpenProperties`, it expands the opening app surface from a centered, square crop
 (16% of the shorter screen dimension), caps its corner radius at 24 dp, and suppresses
